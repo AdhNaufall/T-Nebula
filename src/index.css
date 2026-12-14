@@ -1,51 +1,79 @@
 @import "tailwindcss";
 
 @theme {
-  --font-space: "Space Grotesk", "Orbitron", sans-serif;
-  --font-sans: "Inter", sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-space: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-space-900: #070B19;
-  --color-space-800: #0B0C10;
-  
-  --color-accent-cyan: #66FCF1;
-  --color-accent-red: #E07A5F;
-  --color-accent-yellow: #F4D03F;
+  --color-space-950: #04060E;
+  --color-space-900: #060913;
+  --color-space-850: #0B1020;
+  --color-space-800: #11182C;
 
-  --animate-slow-spin: slow-spin 20s linear infinite;
-  --animate-pulse-slow: pulse-slow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --color-ink-primary: #F1F5F9;
+  --color-ink-secondary: #94A3B8;
+  --color-ink-muted: #7E8EA6;
+
+  --color-accent-cyan: #5CE1E6;
+  --color-accent-violet: #818CF8;
 }
 
-@keyframes slow-spin {
-  from {
-    transform: rotate(0deg);
+:root {
+  --nebula-accent: #5CE1E6;
+  --mx: 0;
+  --my: 0;
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #060913;
+    color: #F1F5F9;
+    font-family: var(--font-sans);
+    margin: 0;
+    padding: 0;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
-  to {
-    transform: rotate(360deg);
+
+  /* Restore pointer affordance across interactive controls after Tailwind preflight */
+  a[href],
+  button,
+  summary,
+  select,
+  label[for],
+  label:has(> input[type="checkbox"], > input[type="radio"]),
+  [role="button"],
+  [role="tab"],
+  [role="switch"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"] {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--nebula-accent, #5CE1E6);
+    outline-offset: 2px;
   }
 }
 
-@keyframes pulse-slow {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.8;
-    transform: scale(0.95);
-  }
-}
-
-body {
-  @apply bg-space-900 text-white font-sans antialiased overflow-hidden select-none selection:bg-accent-cyan selection:text-space-900;
-  margin: 0;
-  padding: 0;
-}
-
-/* Custom range slider for settings panel */
+/* Custom hairline range slider for calibration and duration controls */
 .nebula-slider {
   -webkit-appearance: none;
   appearance: none;
-  outline: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.22);
 }
 
 .nebula-slider::-webkit-slider-thumb {
@@ -53,24 +81,52 @@ body {
   appearance: none;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
-  background: white;
-  box-shadow: 0 0 8px rgba(102, 252, 241, 0.7);
+  border-radius: 9999px;
+  background: #F1F5F9;
+  border: 2px solid var(--nebula-accent, #5CE1E6);
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.15s ease;
 }
 
-.nebula-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.2);
-  box-shadow: 0 0 14px rgba(102, 252, 241, 1);
+.nebula-slider:not(:disabled)::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
 }
 
 .nebula-slider::-moz-range-thumb {
   width: 16px;
   height: 16px;
-  border: none;
-  border-radius: 50%;
-  background: white;
-  box-shadow: 0 0 8px rgba(102, 252, 241, 0.7);
+  border-radius: 9999px;
+  background: #F1F5F9;
+  border: 2px solid var(--nebula-accent, #5CE1E6);
   cursor: pointer;
+}
+
+/* Thin subtle scrollbar for horizontal planet dock on compact screens */
+.planet-dock-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+
+.planet-dock-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+
+.planet-dock-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.planet-dock-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

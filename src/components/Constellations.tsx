@@ -1,4 +1,6 @@
-import { motion } from "framer-motion"
+import { useEffect, useRef } from "react"
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion"
+import { cosmicPointer, subscribeCosmicPointer } from "../lib/cosmicPointer"
 
 interface ConstellationStar {
   x: number
@@ -13,16 +15,16 @@ interface ConstellationDef {
 }
 
 const CONSTELLATIONS: ConstellationDef[] = [
-  // Ursa Major (Big Dipper) - Top Right
   {
+    // Ursa Major
     stars: [
-      { x: 1450, y: 180, name: "Dubhe", main: true },
-      { x: 1510, y: 210, name: "Merak" },
-      { x: 1560, y: 240, name: "Phecda" },
-      { x: 1600, y: 280, name: "Megrez" },
-      { x: 1680, y: 260, name: "Alioth" },
-      { x: 1720, y: 340, name: "Mizar" },
-      { x: 1640, y: 340, name: "Alkaid" },
+      { x: 1470, y: 150, name: "Dubhe", main: true },
+      { x: 1530, y: 185 },
+      { x: 1580, y: 218 },
+      { x: 1620, y: 256 },
+      { x: 1700, y: 238 },
+      { x: 1742, y: 315 },
+      { x: 1662, y: 318 },
     ],
     connections: [
       [0, 1],
@@ -34,17 +36,17 @@ const CONSTELLATIONS: ConstellationDef[] = [
       [6, 3],
     ],
   },
-  // Orion (The Hunter) - Bottom Left
   {
+    // Orion
     stars: [
-      { x: 220, y: 720, name: "Betelgeuse", main: true },
-      { x: 370, y: 750, name: "Bellatrix" },
-      { x: 250, y: 820, name: "Alnilam" },
-      { x: 280, y: 830, name: "Alnitak" },
-      { x: 310, y: 840, name: "Mintaka" },
-      { x: 230, y: 930, name: "Saiph" },
-      { x: 350, y: 910, name: "Rigel", main: true },
-      { x: 290, y: 650, name: "Meissa" },
+      { x: 160, y: 710, name: "Betelgeuse", main: true },
+      { x: 300, y: 735 },
+      { x: 195, y: 805 },
+      { x: 225, y: 816 },
+      { x: 255, y: 826 },
+      { x: 175, y: 905 },
+      { x: 290, y: 888, name: "Rigel", main: true },
+      { x: 230, y: 642 },
     ],
     connections: [
       [0, 7],
@@ -58,14 +60,14 @@ const CONSTELLATIONS: ConstellationDef[] = [
       [5, 6],
     ],
   },
-  // Cassiopeia (W-shape) - Top Left
   {
+    // Cassiopeia
     stars: [
-      { x: 280, y: 150, name: "Segin" },
-      { x: 330, y: 200, name: "Ruchbah" },
-      { x: 380, y: 170, name: "Gamma Cas", main: true },
-      { x: 420, y: 230, name: "Schedar" },
-      { x: 480, y: 180, name: "Caph" },
+      { x: 220, y: 130 },
+      { x: 268, y: 178 },
+      { x: 318, y: 148, name: "Cassiopeia", main: true },
+      { x: 358, y: 205 },
+      { x: 416, y: 156 },
     ],
     connections: [
       [0, 1],
@@ -74,14 +76,14 @@ const CONSTELLATIONS: ConstellationDef[] = [
       [3, 4],
     ],
   },
-  // Cygnus (Swan / Northern Cross) - Bottom Right
   {
+    // Cygnus
     stars: [
-      { x: 1580, y: 720, name: "Deneb", main: true },
-      { x: 1510, y: 780, name: "Sadr" },
-      { x: 1430, y: 850, name: "Albireo" },
-      { x: 1410, y: 740, name: "Gienah" },
-      { x: 1610, y: 820, name: "Fawaris" },
+      { x: 1610, y: 705, name: "Deneb", main: true },
+      { x: 1542, y: 762 },
+      { x: 1465, y: 828 },
+      { x: 1445, y: 724 },
+      { x: 1638, y: 802 },
     ],
     connections: [
       [0, 1],
@@ -97,104 +99,113 @@ interface ConstellationsProps {
 }
 
 export function Constellations({ accent }: ConstellationsProps) {
+  const svgRef = useRef<SVGSVGElement>(null)
+  const reducedMotion = usePrefersReducedMotion()
+
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    if (reducedMotion) {
+      svg.style.opacity = "0.72"
+      svg.style.transform = "translate3d(0, 0, 0)"
+      return
+    }
+
+    const unsubscribePointer = subscribeCosmicPointer()
+    let animId = 0
+    let lastTime = performance.now()
+    let introTime = 0
+    let px = 0
+    let py = 0
+
+    const tick = (now: number) => {
+      if (document.hidden) {
+        animId = 0
+        return
+      }
+      animId = requestAnimationFrame(tick)
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
+      lastTime = now
+
+      introTime = Math.min(1.2, introTime + dt)
+      const t = Math.max(0, Math.min(1, (introTime - 0.15) / 0.85))
+      const reveal = (1 - Math.pow(1 - t, 3)) * 0.72
+
+      const targetX = cosmicPointer.isCoarse ? 0 : -cosmicPointer.normX * 6.5
+      const targetY = cosmicPointer.isCoarse ? 0 : -cosmicPointer.normY * 5.0
+      px += (targetX - px) * Math.min(1, dt * 2.2)
+      py += (targetY - py) * Math.min(1, dt * 2.2)
+
+      svg.style.opacity = reveal.toFixed(3)
+      svg.style.transform = `translate3d(${px.toFixed(2)}px, ${py.toFixed(2)}px, 0)`
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (animId !== 0) {
+          cancelAnimationFrame(animId)
+          animId = 0
+        }
+      } else if (animId === 0) {
+        lastTime = performance.now()
+        animId = requestAnimationFrame(tick)
+      }
+    }
+
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    animId = requestAnimationFrame(tick)
+
+    return () => {
+      if (animId !== 0) cancelAnimationFrame(animId)
+      unsubscribePointer()
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+    }
+  }, [reducedMotion])
+
   return (
     <svg
-      className="absolute inset-0 w-full h-full pointer-events-none z-0"
+      ref={svgRef}
+      aria-hidden="true"
+      className="fixed inset-0 w-full h-full pointer-events-none z-0 will-change-transform"
+      style={{ opacity: reducedMotion ? 0.72 : 0 }}
       viewBox="0 0 1920 1080"
       preserveAspectRatio="xMidYMid slice"
     >
-      {/* Glow filter definitions */}
-      <defs>
-        <filter id="constellation-glow" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="4" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-      </defs>
-
       {CONSTELLATIONS.map((constellation, idx) => (
         <g key={idx}>
-          {/* Render Vector Connection Lines */}
           {constellation.connections.map(([startIdx, endIdx], lineIdx) => {
             const start = constellation.stars[startIdx]
             const end = constellation.stars[endIdx]
             return (
-              <motion.line
+              <line
                 key={lineIdx}
                 x1={start.x}
                 y1={start.y}
                 x2={end.x}
                 y2={end.y}
                 stroke={accent}
-                strokeWidth="0.8"
-                opacity="0.16"
-                style={{
-                  filter: `drop-shadow(0 0 2px ${accent}40)`,
-                }}
-                initial={{ pathLength: 0 }}
-                animate={{ pathLength: 1 }}
-                transition={{
-                  duration: 2.5,
-                  delay: idx * 0.4 + lineIdx * 0.1,
-                  ease: "easeInOut",
-                }}
+                strokeWidth="0.75"
+                strokeOpacity="0.11"
+                style={{ transition: "stroke 0.5s ease" }}
               />
             )
           })}
 
-          {/* Render Constellation Star Nodes */}
           {constellation.stars.map((star, starIdx) => (
             <g key={starIdx}>
-              {/* Pulsing Outer Ring for Major Stars */}
-              {star.main && (
-                <motion.circle
-                  cx={star.x}
-                  cy={star.y}
-                  r="6"
-                  fill="none"
-                  stroke={accent}
-                  strokeWidth="0.5"
-                  animate={{
-                    scale: [1, 1.8, 1],
-                    opacity: [0.15, 0.4, 0.15],
-                  }}
-                  transition={{
-                    duration: 3 + (starIdx % 3),
-                    repeat: Infinity,
-                    ease: "easeInOut",
-                  }}
-                />
-              )}
-
-              {/* Star Core Dot */}
-              <motion.circle
+              <circle
                 cx={star.x}
                 cy={star.y}
-                r={star.main ? "2.5" : "1.5"}
-                fill={star.main ? "white" : `${accent}bb`}
-                style={{
-                  filter: star.main ? "url(#constellation-glow)" : "none",
-                }}
-                animate={{
-                  opacity: [0.3, 0.8, 0.3],
-                }}
-                transition={{
-                  duration: 2 + (starIdx % 2),
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                  delay: starIdx * 0.2,
-                }}
+                r={star.main ? "2" : "1.2"}
+                fill={star.main ? "#E2E8F0" : accent}
+                fillOpacity={star.main ? 0.35 : 0.25}
               />
-
-              {/* Minor Technical Coordinates Overlay Label */}
               {star.main && star.name && (
                 <text
                   x={star.x + 8}
                   y={star.y - 4}
-                  fill="rgba(255, 255, 255, 0.25)"
-                  className="font-mono text-[8px] tracking-wider pointer-events-none select-none uppercase"
+                  fill="rgba(148, 163, 184, 0.28)"
+                  className="font-mono text-[9px] tracking-wider select-none"
                 >
                   {star.name}
                 </text>

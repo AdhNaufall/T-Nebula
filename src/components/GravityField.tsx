@@ -1,44 +1,15 @@
-import { useEffect, useRef, useState, useCallback } from "react"
-import { motion, useSpring, useMotionValue } from "framer-motion"
-import type { PlanetType } from "../hooks/useSettings"
+import { useEffect, useRef } from "react"
+import { CELESTIAL_MAP, type PlanetType } from "../data/planets"
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion"
+import { cosmicPointer, subscribeCosmicPointer } from "../lib/cosmicPointer"
 
-interface Particle {
-  id: number
-  baseX: number
-  baseY: number
+interface OrbitalParticle {
+  angle: number
+  radiusNorm: number
+  angularSpeed: number
   size: number
-  color: string
-  opacity: number
-  speed: number
-}
-
-const PLANET_COLORS: Record<PlanetType, string[]> = {
-  sun:     ["#ff3300", "#ff6600", "#ffaa00", "#ffd700", "#ffffff"],
-  mercury: ["#908880", "#a8a098", "#c0b8b0", "#d8d0c8", "#ffffff"],
-  venus:   ["#d09030", "#e8a848", "#f0b858", "#fcd888", "#ffffff"],
-  earth:   ["#1a73e8", "#34a853", "#66FCF1", "#a5f3fc", "#ffffff"],
-  mars:    ["#b83820", "#d04830", "#E07A5F", "#f09078", "#ffffff"],
-  jupiter: ["#a06020", "#b87030", "#d08040", "#e8c070", "#ffffff"],
-  saturn:  ["#b08850", "#c8a060", "#e8c070", "#f8d890", "#ffffff"],
-  uranus:  ["#40a0a0", "#58b8b8", "#88e8e8", "#b0f0f0", "#ffffff"],
-  neptune: ["#2040b0", "#3858c8", "#5878e0", "#80a0f0", "#ffffff"],
-}
-
-function generateParticles(count: number, planetType: PlanetType): Particle[] {
-  const colors = PLANET_COLORS[planetType] ?? PLANET_COLORS["earth"]
-  return Array.from({ length: count }, (_, i) => {
-    const angle = (i / count) * 2 * Math.PI + Math.random() * 0.5
-    const radius = 90 + Math.random() * 60
-    return {
-      id: i,
-      baseX: Math.cos(angle) * radius,
-      baseY: Math.sin(angle) * radius,
-      size: Math.random() * 3 + 1.5,
-      color: colors[Math.floor(Math.random() * colors.length)],
-      opacity: Math.random() * 0.6 + 0.3,
-      speed: Math.random() * 0.04 + 0.02,
-    }
-  })
+  alpha: number
+  pullFactor: number
 }
 
 interface GravityFieldProps {
@@ -46,86 +17,147 @@ interface GravityFieldProps {
   planetType: PlanetType
 }
 
+const PARTICLES: OrbitalParticle[] = Array.from({ length: 22 }, (_, i) => ({
+  angle: (i / 22) * Math.PI * 2,
+  radiusNorm: 0.39 + (i % 5) * 0.022,
+  angularSpeed: 0.14 + (i % 4) * 0.045,
+  size: 1.05 + (i % 3) * 0.5,
+  alpha: 0.24 + (i % 4) * 0.13,
+  pullFactor: 4.5 + (i % 5) * 2.2,
+}))
+
 export function GravityField({ active, planetType }: GravityFieldProps) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [particles] = useState(() => generateParticles(18, planetType))
-  const mouseX = useMotionValue(0)
-  const mouseY = useMotionValue(0)
-
-  // Smoothed mouse values via spring physics
-  const smoothMouseX = useSpring(mouseX, { stiffness: 40, damping: 20 })
-  const smoothMouseY = useSpring(mouseY, { stiffness: 40, damping: 20 })
-
-  const [gravX, setGravX] = useState(0)
-  const [gravY, setGravY] = useState(0)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const reducedMotion = usePrefersReducedMotion()
+  const activeRef = useRef(active)
+  const accentRef = useRef(CELESTIAL_MAP[planetType].accent)
 
   useEffect(() => {
-    const unsubX = smoothMouseX.on("change", v => setGravX(v))
-    const unsubY = smoothMouseY.on("change", v => setGravY(v))
-    return () => { unsubX(); unsubY() }
-  }, [smoothMouseX, smoothMouseY])
-
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (!containerRef.current) return
-    const rect = containerRef.current.getBoundingClientRect()
-    const cx = rect.left + rect.width / 2
-    const cy = rect.top + rect.height / 2
-    // Offset from center, normalized
-    const dx = (e.clientX - cx) / rect.width
-    const dy = (e.clientY - cy) / rect.height
-    mouseX.set(dx * 70) // max 70px pull
-    mouseY.set(dy * 70)
-  }, [mouseX, mouseY])
+    activeRef.current = active
+  }, [active])
 
   useEffect(() => {
-    if (!active) return
-    window.addEventListener("mousemove", handleMouseMove)
-    return () => window.removeEventListener("mousemove", handleMouseMove)
-  }, [active, handleMouseMove])
+    accentRef.current = CELESTIAL_MAP[planetType].accent
+  }, [planetType])
 
-  if (!active) return null
+  useEffect(() => {
+    if (reducedMotion) return
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return
+
+    const unsubscribePointer = subscribeCosmicPointer()
+
+    let width = canvas.clientWidth || 360
+    let height = canvas.clientHeight || 360
+    let dpr = Math.min(window.devicePixelRatio || 1, 2)
+
+    const syncSize = () => {
+      width = canvas.clientWidth || 360
+      height = canvas.clientHeight || 360
+      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      canvas.width = Math.floor(width * dpr)
+      canvas.height = Math.floor(height * dpr)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    syncSize()
+
+    const observer = new ResizeObserver(syncSize)
+    observer.observe(canvas)
+
+    let fieldOpacity = activeRef.current ? 1 : 0
+    let pullX = 0
+    let pullY = 0
+    let animId = 0
+    let lastTime = performance.now()
+    let elapsed = 0
+
+    const tick = (now: number) => {
+      if (document.hidden) {
+        animId = 0
+        return
+      }
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
+      lastTime = now
+
+      const targetOpacity = activeRef.current ? 1 : 0
+      fieldOpacity += (targetOpacity - fieldOpacity) * Math.min(1, dt * 3.8)
+
+      if (fieldOpacity < 0.005 && !activeRef.current) {
+        ctx.clearRect(0, 0, width, height)
+        animId = 0
+        return
+      }
+
+      elapsed += dt
+      const targetPullX = cosmicPointer.isCoarse || !cosmicPointer.inside ? 0 : cosmicPointer.normX
+      const targetPullY = cosmicPointer.isCoarse || !cosmicPointer.inside ? 0 : cosmicPointer.normY
+      pullX += (targetPullX - pullX) * Math.min(1, dt * 3.2)
+      pullY += (targetPullY - pullY) * Math.min(1, dt * 3.2)
+
+      ctx.clearRect(0, 0, width, height)
+      const cx = width / 2
+      const cy = height / 2
+      const minDim = Math.min(width, height)
+
+      for (let i = 0; i < PARTICLES.length; i++) {
+        const p = PARTICLES[i]
+        const theta = p.angle + elapsed * p.angularSpeed
+        const r = p.radiusNorm * minDim * (0.94 + 0.06 * fieldOpacity)
+        const x = cx + Math.cos(theta) * r + pullX * p.pullFactor
+        const y = cy + Math.sin(theta) * r + pullY * p.pullFactor
+
+        ctx.globalAlpha =
+          p.alpha * fieldOpacity * (0.76 + 0.24 * Math.sin(elapsed * 1.3 + i))
+        ctx.fillStyle = i % 3 === 0 ? "#F1F5F9" : accentRef.current
+        ctx.beginPath()
+        ctx.arc(x, y, p.size, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.globalAlpha = 1
+
+      animId = requestAnimationFrame(tick)
+    }
+
+    const start = () => {
+      if (animId !== 0 || document.hidden) return
+      lastTime = performance.now()
+      animId = requestAnimationFrame(tick)
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (animId !== 0) {
+          cancelAnimationFrame(animId)
+          animId = 0
+        }
+      } else if (activeRef.current || fieldOpacity > 0.01) {
+        start()
+      }
+    }
+
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    if (activeRef.current || fieldOpacity > 0.01) {
+      start()
+    }
+
+    return () => {
+      if (animId !== 0) cancelAnimationFrame(animId)
+      unsubscribePointer()
+      observer.disconnect()
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+    }
+  }, [active, reducedMotion])
+
+  if (reducedMotion) return null
 
   return (
-    <div
-      ref={containerRef}
-      className="absolute inset-0 pointer-events-none z-30 flex items-center justify-center"
-    >
-      {particles.map((p) => {
-        // Each particle's position blends between its orbit base and the gravitational pull
-        const pull = p.speed * 1 // how much each particle follows the mouse
-        const targetX = p.baseX + gravX * pull * 12
-        const targetY = p.baseY + gravY * pull * 12
-
-        return (
-          <motion.div
-            key={p.id}
-            className="absolute rounded-full"
-            style={{
-              width: p.size,
-              height: p.size,
-              backgroundColor: p.color,
-              boxShadow: `0 0 ${p.size * 2}px ${p.color}`,
-              top: "50%",
-              left: "50%",
-            }}
-            animate={{
-              x: targetX,
-              y: targetY,
-              opacity: [p.opacity * 0.5, p.opacity, p.opacity * 0.5],
-            }}
-            transition={{
-              x: { type: "spring", stiffness: 30 + p.speed * 200, damping: 15 },
-              y: { type: "spring", stiffness: 30 + p.speed * 200, damping: 15 },
-              opacity: {
-                duration: 2 + Math.random() * 2,
-                repeat: Infinity,
-                ease: "easeInOut",
-                delay: p.id * 0.1,
-              },
-            }}
-          />
-        )
-      })}
-    </div>
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="absolute inset-0 w-full h-full pointer-events-none z-20 block"
+    />
   )
 }

@@ -1,220 +1,197 @@
-import { useState, useEffect } from "react"
-import { motion, type Variants } from "framer-motion"
+import { useEffect, useRef } from "react"
+import { AnimatePresence, motion } from "framer-motion"
+import { CELESTIAL_MAP, type CosmicState, type PlanetType } from "../data/planets"
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion"
+import { cosmicPointer, subscribeCosmicPointer } from "../lib/cosmicPointer"
+import { EASE_OBSERVATORY } from "../lib/motion"
 import { cn } from "../lib/utils"
-import type { PlanetType } from "../hooks/useSettings"
+import { GravityField } from "./GravityField"
 import { PlanetRenderer } from "./PlanetRenderer"
 
-export type CosmicState = "idle" | "running" | "paused" | "success"
-
-// Per-planet visual configs for the corona / glow / particles
-const PLANET_CONFIGS: Record<
-  PlanetType,
-  {
-    idleCorona: string
-    runningCorona: string
-    pulseDuration: number
-    particleColor: string
-  }
-> = {
-  sun: {
-    idleCorona:    "#b04000",
-    runningCorona: "#ff6600",
-    pulseDuration: 1.2,
-    particleColor: "#ffd700",
-  },
-  mercury: {
-    idleCorona:    "#606060",
-    runningCorona: "#b0a8a0",
-    pulseDuration: 4,
-    particleColor: "#c8c0b8",
-  },
-  venus: {
-    idleCorona:    "#b08030",
-    runningCorona: "#f0b858",
-    pulseDuration: 3,
-    particleColor: "#f0d080",
-  },
-  earth: {
-    idleCorona:    "#1a5f8a",
-    runningCorona: "#66FCF1",
-    pulseDuration: 2.5,
-    particleColor: "#66FCF1",
-  },
-  mars: {
-    idleCorona:    "#7a2a10",
-    runningCorona: "#E07A5F",
-    pulseDuration: 2.8,
-    particleColor: "#f09070",
-  },
-  jupiter: {
-    idleCorona:    "#7a5025",
-    runningCorona: "#d08040",
-    pulseDuration: 1.6,
-    particleColor: "#e8b070",
-  },
-  saturn: {
-    idleCorona:    "#907040",
-    runningCorona: "#e8c070",
-    pulseDuration: 1.8,
-    particleColor: "#f0d898",
-  },
-  uranus: {
-    idleCorona:    "#309090",
-    runningCorona: "#88e8e8",
-    pulseDuration: 3.5,
-    particleColor: "#a0f0f0",
-  },
-  neptune: {
-    idleCorona:    "#1a30a0",
-    runningCorona: "#4060cc",
-    pulseDuration: 2.2,
-    particleColor: "#6888e8",
-  },
-}
+export type { CosmicState }
 
 interface CosmicStarProps {
   state: CosmicState
   starType?: PlanetType
+  progressPercent: number
+  launchPulseKey?: number
   className?: string
 }
+
+const ORBIT_RADIUS = 178
+const ORBIT_CIRCUMFERENCE = 2 * Math.PI * ORBIT_RADIUS
+const DEGREE_TICKS = Array.from({ length: 24 }, (_, i) => i * 15)
 
 export function CosmicStar({
   state,
   starType = "earth",
+  progressPercent,
+  launchPulseKey = 0,
   className,
 }: CosmicStarProps) {
-  const cfg = PLANET_CONFIGS[starType]
-  const [showIgniteWave, setShowIgniteWave] = useState(false)
+  const ringRef = useRef<SVGSVGElement>(null)
+  const reducedMotion = usePrefersReducedMotion()
 
+  const body = CELESTIAL_MAP[starType]
+  const clampedProgress = Math.max(0, Math.min(100, progressPercent))
+  const dashOffset = ORBIT_CIRCUMFERENCE * (1 - clampedProgress / 100)
+  const headAngleRad = (clampedProgress / 100) * Math.PI * 2
+  const headX = 190 + ORBIT_RADIUS * Math.cos(headAngleRad)
+  const headY = 190 + ORBIT_RADIUS * Math.sin(headAngleRad)
+
+  // Minimal damped parallax on orbital ring to create floating instrumentation depth
   useEffect(() => {
-    if (state === "running") {
-      setShowIgniteWave(true)
-      const timer = setTimeout(() => setShowIgniteWave(false), 1200)
-      return () => clearTimeout(timer)
-    }
-  }, [state])
+    const svg = ringRef.current
+    if (!svg || reducedMotion) return
 
-  const coronaVariants: Variants = {
-    idle: {
-      scale: [1, 1.04, 1],
-      opacity: [0.25, 0.45, 0.25],
-      filter: "blur(22px)",
-      backgroundColor: cfg.idleCorona,
-      transition: { duration: 4, repeat: Infinity, ease: "easeInOut" } as never,
-    },
-    running: {
-      scale: [1, 1.12, 1],
-      opacity: [0.5, 0.85, 0.5],
-      filter: "blur(32px)",
-      backgroundColor: cfg.runningCorona,
-      transition: {
-        duration: cfg.pulseDuration,
-        repeat: Infinity,
-        ease: "easeInOut",
-      } as never,
-    },
-    paused: {
-      scale: [1.1, 1.18, 1.1],
-      opacity: [0.45, 0.65, 0.45],
-      filter: "blur(40px)",
-      backgroundColor: "#c85030",
-      transition: { duration: 3, repeat: Infinity, ease: "easeInOut" } as never,
-    },
-    success: {
-      scale: [1.4, 1.35, 1.4],
-      opacity: [0.75, 0.95, 0.75],
-      filter: "blur(18px)",
-      backgroundColor: "#ffffff",
-      transition: { duration: 4, repeat: Infinity, ease: "linear" } as never,
-    },
-  }
+    const unsubscribePointer = subscribeCosmicPointer()
+    let animId = 0
+    let lastTime = performance.now()
+    let ox = 0
+    let oy = 0
+
+    const tick = (now: number) => {
+      if (document.hidden) {
+        animId = 0
+        return
+      }
+      animId = requestAnimationFrame(tick)
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
+      lastTime = now
+
+      const targetX = cosmicPointer.isCoarse || !cosmicPointer.inside ? 0 : cosmicPointer.normX * 4.5
+      const targetY = cosmicPointer.isCoarse || !cosmicPointer.inside ? 0 : cosmicPointer.normY * 3.5
+      ox += (targetX - ox) * Math.min(1, dt * 3.0)
+      oy += (targetY - oy) * Math.min(1, dt * 3.0)
+
+      svg.style.transform = `translate3d(${ox.toFixed(2)}px, ${oy.toFixed(2)}px, 0) rotate(-90deg)`
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (animId !== 0) {
+          cancelAnimationFrame(animId)
+          animId = 0
+        }
+      } else if (animId === 0) {
+        lastTime = performance.now()
+        animId = requestAnimationFrame(tick)
+      }
+    }
+
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    animId = requestAnimationFrame(tick)
+
+    return () => {
+      if (animId !== 0) cancelAnimationFrame(animId)
+      unsubscribePointer()
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+    }
+  }, [reducedMotion])
 
   return (
     <div
       className={cn(
-        "relative flex items-center justify-center w-64 h-64",
+        "relative flex items-center justify-center aspect-square w-[min(68vw,250px)] sm:w-[min(52vw,370px)] lg:w-[min(48vmin,480px)]",
         className,
       )}
     >
-      {/* Outer atmospheric glow */}
-      <motion.div
-        className="absolute w-52 h-52 rounded-full"
-        variants={coronaVariants}
-        initial="idle"
-        animate={state}
+      {/* Restrained orbital bloom behind sphere */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-[15%] rounded-full pointer-events-none transition-all duration-700"
+        style={{
+          background: `radial-gradient(circle, ${body.accent}24 0%, ${body.accent}09 46%, transparent 72%)`,
+          opacity: state === "running" ? 0.95 : state === "success" ? 1 : 0.62,
+        }}
       />
 
-      {/* Success — supernova burst ring */}
-      {state === "success" && (
-        <motion.div
-          className="absolute rounded-full border border-yellow-300/60"
-          style={{ width: 220, height: 220 }}
-          animate={{
-            scale: [1, 1.6, 1],
-            opacity: [0.7, 0, 0.7],
-          }}
-          transition={{ duration: 2.5, repeat: Infinity, ease: "easeOut" }}
+      {/* Single refined orbital horizon ring expanding smoothly when launching a session */}
+      <AnimatePresence>
+        {launchPulseKey > 0 && !reducedMotion && (
+          <motion.div
+            key={launchPulseKey}
+            aria-hidden="true"
+            className="absolute inset-[3%] rounded-full pointer-events-none border"
+            style={{ borderColor: body.accent }}
+            initial={{ scale: 0.96, opacity: 0.52 }}
+            animate={{ scale: 1.18, opacity: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.85, ease: EASE_OBSERVATORY }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Precision Orbital Progress Arc */}
+      <svg
+        ref={ringRef}
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full pointer-events-none z-10 will-change-transform"
+        viewBox="0 0 380 380"
+        style={{ transform: "rotate(-90deg)" }}
+      >
+        {DEGREE_TICKS.map((deg) => {
+          const rad = (deg * Math.PI) / 180
+          const isMajor = deg % 90 === 0
+          const inner = isMajor ? ORBIT_RADIUS - 6 : ORBIT_RADIUS - 3
+          const outer = ORBIT_RADIUS
+          return (
+            <line
+              key={deg}
+              x1={190 + inner * Math.cos(rad)}
+              y1={190 + inner * Math.sin(rad)}
+              x2={190 + outer * Math.cos(rad)}
+              y2={190 + outer * Math.sin(rad)}
+              stroke="rgba(148, 163, 184, 0.24)"
+              strokeWidth={isMajor ? "1.2" : "0.75"}
+            />
+          )
+        })}
+
+        <circle
+          cx="190"
+          cy="190"
+          r={ORBIT_RADIUS}
+          fill="none"
+          stroke="rgba(148, 163, 184, 0.15)"
+          strokeWidth="1.25"
         />
-      )}
 
-      {/* Ignite / Play — shockwave pulse ring */}
-      {showIgniteWave && (
-        <motion.div
-          className="absolute rounded-full border-2"
-          style={{ 
-            borderColor: cfg.particleColor,
-            boxShadow: `0 0 15px ${cfg.particleColor}`,
-            width: 200, 
-            height: 200 
+        <circle
+          cx="190"
+          cy="190"
+          r={ORBIT_RADIUS}
+          fill="none"
+          stroke={body.accent}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeDasharray={ORBIT_CIRCUMFERENCE}
+          strokeDashoffset={dashOffset}
+          style={{
+            transition: "stroke-dashoffset 0.35s ease-out, stroke 0.45s ease",
+            filter: state === "running" ? `drop-shadow(0 0 6px ${body.accent}88)` : "none",
           }}
-          initial={{ scale: 0.7, opacity: 0.9 }}
-          animate={{ scale: 2.2, opacity: 0 }}
-          transition={{ duration: 1.0, ease: "easeOut" }}
         />
-      )}
 
-      {/* 3D Planet — rendered via Three.js */}
-      <PlanetRenderer planetType={starType} state={state} />
+        {clampedProgress > 0 && (
+          <circle
+            cx={headX}
+            cy={headY}
+            r="3.8"
+            fill="#F1F5F9"
+            stroke={body.accent}
+            strokeWidth="1.8"
+          />
+        )}
+      </svg>
 
-      {/* Orbiting particle dust cloud (visible when running) */}
-      {state === "running" && (
-        <div className="absolute inset-0 pointer-events-none z-20">
-          {[...Array(15)].map((_, i) => {
-            const angle = (i * (360 / 15)) * (Math.PI / 180)
-            const radius = 95 + (i % 3) * 12
-            const speed = 2.5 + (i % 4) * 0.6
-            const size = 2 + (i % 2)
-            
-            return (
-              <motion.div
-                key={i}
-                className="absolute rounded-full"
-                style={{
-                  position: "absolute",
-                  width: `${size}px`,
-                  height: `${size}px`,
-                  backgroundColor: cfg.particleColor,
-                  top: "50%",
-                  left: "50%",
-                  boxShadow: `0 0 5px ${cfg.particleColor}`,
-                  x: Math.cos(angle) * radius,
-                  y: Math.sin(angle) * radius,
-                  transformOrigin: `${-Math.cos(angle) * radius}px ${-Math.sin(angle) * radius}px`,
-                }}
-                animate={{
-                  rotate: [0, 360],
-                }}
-                transition={{
-                  duration: speed,
-                  repeat: Infinity,
-                  ease: "linear",
-                  delay: i * -0.15,
-                }}
-              />
-            )
-          })}
-        </div>
-      )}
+      {/* Smoothly fading orbital micro-particles during active Deep Orbit */}
+      <GravityField active={state === "running"} planetType={starType} />
+
+      {/* Three.js Celestial Stage */}
+      <div className="relative z-10 w-[96%] h-[96%]">
+        <PlanetRenderer planetType={starType} state={state} />
+      </div>
     </div>
   )
 }

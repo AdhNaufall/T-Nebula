@@ -1,10 +1,12 @@
 import { useEffect, useRef } from "react"
+import { useCoarsePointer } from "../hooks/useCoarsePointer"
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion"
 
 interface SparkleTrailProps {
-  color: string // Current active planet accent color
+  color: string
 }
 
-interface Sparkle {
+interface DustParticle {
   x: number
   y: number
   vx: number
@@ -12,159 +14,150 @@ interface Sparkle {
   size: number
   alpha: number
   decay: number
-  rotation: number
-  spin: number
-}
-
-// Helper to convert hex colors to RGB values safely
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const cleanHex = hex.replace("#", "")
-  const r = parseInt(cleanHex.substring(0, 2), 16)
-  const g = parseInt(cleanHex.substring(2, 4), 16)
-  const b = parseInt(cleanHex.substring(4, 6), 16)
-  return isNaN(r) || isNaN(g) || isNaN(b) ? { r: 102, g: 252, b: 241 } : { r, g, b }
+  tint: string
 }
 
 export function SparkleTrail({ color }: SparkleTrailProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const isMouseDownRef = useRef(false)
-  const mousePosRef = useRef({ x: 0, y: 0 })
+  const colorRef = useRef(color)
+  const reducedMotion = usePrefersReducedMotion()
+  const isCoarse = useCoarsePointer()
 
   useEffect(() => {
+    colorRef.current = color
+  }, [color])
+
+  useEffect(() => {
+    if (reducedMotion || isCoarse) return
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext("2d")
     if (!ctx) return
 
-    let animationFrameId: number
-    let sparkles: Sparkle[] = []
+    let width = window.innerWidth
+    let height = window.innerHeight
+    let dpr = Math.min(window.devicePixelRatio || 1, 2)
 
     const resize = () => {
-      canvas.width = window.innerWidth * window.devicePixelRatio
-      canvas.height = window.innerHeight * window.devicePixelRatio
-      ctx.scale(window.devicePixelRatio, window.devicePixelRatio)
+      width = window.innerWidth
+      height = window.innerHeight
+      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      canvas.width = Math.floor(width * dpr)
+      canvas.height = Math.floor(height * dpr)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
     resize()
 
-    // Event listeners
-    const handlePointerDown = (e: PointerEvent) => {
-      isMouseDownRef.current = true
-      mousePosRef.current = { x: e.clientX, y: e.clientY }
-      // Explosion of sparkles on click
-      spawnSparkles(e.clientX, e.clientY, 12)
-    }
+    const particles: DustParticle[] = []
+    let prevX = -1
+    let prevY = -1
+    let isPointerDown = false
+    let animId = 0
 
-    const handlePointerMove = (e: PointerEvent) => {
-      mousePosRef.current = { x: e.clientX, y: e.clientY }
-      // Always spawn 1 sparkle on hover, and 4 when actively dragging
-      const count = isMouseDownRef.current ? 4 : 1
-      spawnSparkles(e.clientX, e.clientY, count)
-    }
-
-    const handlePointerUp = () => {
-      isMouseDownRef.current = false
-    }
-
-    const spawnSparkles = (x: number, y: number, count: number) => {
+    const spawn = (x: number, y: number, vxBias: number, vyBias: number, count: number) => {
+      if (particles.length > 72) return
       for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2
-        // If mouse is down, make particles fly faster/further
-        const speed = (isMouseDownRef.current ? 1.0 : 0.4) + Math.random() * (isMouseDownRef.current ? 2.5 : 1.2)
-        sparkles.push({
-          x,
-          y,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 0.1, // slightly float up
-          size: Math.random() * (isMouseDownRef.current ? 4 : 2.5) + 1.2,
-          alpha: 1.0,
-          decay: 0.015 + Math.random() * 0.02,
-          rotation: Math.random() * Math.PI,
-          spin: (Math.random() - 0.5) * 0.06,
+        const speed = 0.18 + Math.random() * (isPointerDown ? 0.95 : 0.48)
+        particles.push({
+          x: x + (Math.random() - 0.5) * 4,
+          y: y + (Math.random() - 0.5) * 4,
+          vx: Math.cos(angle) * speed + vxBias * 0.08,
+          vy: Math.sin(angle) * speed + vyBias * 0.08 - 0.08,
+          size: 0.75 + Math.random() * 1.15,
+          alpha: isPointerDown ? 0.62 : 0.42,
+          decay: 0.02 + Math.random() * 0.018,
+          tint: i % 2 === 0 ? "#F1F5F9" : colorRef.current,
         })
+      }
+      if (animId === 0 && !document.hidden) {
+        animId = requestAnimationFrame(draw)
       }
     }
 
-    window.addEventListener("pointerdown", handlePointerDown)
-    window.addEventListener("pointermove", handlePointerMove)
-    window.addEventListener("pointerup", handlePointerUp)
-    window.addEventListener("resize", resize)
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return
+      isPointerDown = true
+      prevX = e.clientX
+      prevY = e.clientY
+      spawn(e.clientX, e.clientY, 0, 0, 5)
+    }
 
-    // Draw loop
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return
+      const dx = prevX >= 0 ? e.clientX - prevX : 0
+      const dy = prevY >= 0 ? e.clientY - prevY : 0
+      const dist = Math.hypot(dx, dy)
+      // Throttle emission to intentional motion so particles stay airy and refined
+      if (dist < 10) return
+      prevX = e.clientX
+      prevY = e.clientY
+      spawn(e.clientX, e.clientY, Math.max(-8, Math.min(8, dx)), Math.max(-8, Math.min(8, dy)), isPointerDown ? 2 : 1)
+    }
+
+    const onPointerUp = () => {
+      isPointerDown = false
+    }
+
     const draw = () => {
-      const width = canvas.width / window.devicePixelRatio
-      const height = canvas.height / window.devicePixelRatio
+      if (document.hidden || particles.length === 0) {
+        ctx.clearRect(0, 0, width, height)
+        animId = 0
+        return
+      }
+
       ctx.clearRect(0, 0, width, height)
 
-      // Draw active sparkles
-      for (let i = sparkles.length - 1; i >= 0; i--) {
-        const s = sparkles[i]
-        s.x += s.vx
-        s.y += s.vy
-        s.alpha -= s.decay
-        s.rotation += s.spin
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i]
+        p.x += p.vx
+        p.y += p.vy
+        p.vx *= 0.97
+        p.vy *= 0.97
+        p.alpha -= p.decay
 
-        if (s.alpha <= 0) {
-          sparkles.splice(i, 1)
+        if (p.alpha <= 0) {
+          particles.splice(i, 1)
           continue
         }
 
-        ctx.save()
-        ctx.translate(s.x, s.y)
-        ctx.rotate(s.rotation)
-        ctx.globalAlpha = s.alpha
-
-        // Setup glowing color gradient
-        ctx.shadowBlur = 8
-        ctx.shadowColor = color
-        ctx.fillStyle = "#ffffff"
-
-        // Draw a four-pointed star (sparkle)
+        ctx.globalAlpha = p.alpha
+        ctx.fillStyle = p.tint
         ctx.beginPath()
-        const r = s.size
-        ctx.moveTo(0, -r)
-        ctx.quadraticCurveTo(0, 0, r, 0)
-        ctx.quadraticCurveTo(0, 0, 0, r)
-        ctx.quadraticCurveTo(0, 0, -r, 0)
-        ctx.quadraticCurveTo(0, 0, 0, -r)
-        ctx.closePath()
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
         ctx.fill()
-
-        ctx.restore()
       }
+      ctx.globalAlpha = 1
 
-      // Draw ambient light glow under cursor (brighter when mouse is pressed)
-      const { x, y } = mousePosRef.current
-      const { r, g, b } = hexToRgb(color)
-      const radius = isMouseDownRef.current ? 120 : 60
-      const opacity = isMouseDownRef.current ? 0.16 : 0.06
-
-      const spotlight = ctx.createRadialGradient(x, y, 0, x, y, radius)
-      spotlight.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${opacity})`)
-      spotlight.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
-      
-      ctx.fillStyle = spotlight
-      ctx.beginPath()
-      ctx.arc(x, y, radius, 0, Math.PI * 2)
-      ctx.fill()
-
-      animationFrameId = requestAnimationFrame(draw)
+      if (particles.length > 0) {
+        animId = requestAnimationFrame(draw)
+      } else {
+        ctx.clearRect(0, 0, width, height)
+        animId = 0
+      }
     }
 
-    draw()
+    window.addEventListener("pointerdown", onPointerDown)
+    window.addEventListener("pointermove", onPointerMove, { passive: true })
+    window.addEventListener("pointerup", onPointerUp)
+    window.addEventListener("resize", resize)
 
     return () => {
-      cancelAnimationFrame(animationFrameId)
-      window.removeEventListener("pointerdown", handlePointerDown)
-      window.removeEventListener("pointermove", handlePointerMove)
-      window.removeEventListener("pointerup", handlePointerUp)
+      if (animId !== 0) cancelAnimationFrame(animId)
+      window.removeEventListener("pointerdown", onPointerDown)
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", onPointerUp)
       window.removeEventListener("resize", resize)
     }
-  }, [color])
+  }, [reducedMotion, isCoarse])
+
+  if (reducedMotion || isCoarse) return null
 
   return (
     <canvas
       ref={canvasRef}
-      className="fixed inset-0 pointer-events-none z-10 w-full h-full"
+      aria-hidden="true"
+      className="fixed inset-0 pointer-events-none z-10 w-full h-full block"
     />
   )
 }

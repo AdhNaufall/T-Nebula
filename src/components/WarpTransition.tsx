@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion"
 
 interface WarpTransitionProps {
   active: boolean
   color: string
 }
 
-interface Star {
+interface StarStreak {
   x: number
   y: number
   z: number
@@ -16,68 +16,72 @@ interface Star {
 
 export function WarpTransition({ active, color }: WarpTransitionProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const reducedMotion = usePrefersReducedMotion()
 
   useEffect(() => {
-    if (!active) return
-
+    if (!active || reducedMotion) return
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext("2d")
     if (!ctx) return
 
-    let animId: number
-    const stars: Star[] = []
-    const numStars = 150
-    const speed = 45 // Fast warp speed
-
-    // Initialize stars
-    const initStar = (star: Partial<Star> = {}): Star => {
-      const angle = Math.random() * Math.PI * 2
-      const distance = 20 + Math.random() * 200
-      return {
-        x: Math.cos(angle) * distance,
-        y: Math.sin(angle) * distance,
-        z: Math.random() * 1000 + 200,
-        px: 0,
-        py: 0,
-        ...star,
-      }
-    }
-
-    for (let i = 0; i < numStars; i++) {
-      stars.push(initStar({ z: Math.random() * 1000 }))
-    }
+    let width = window.innerWidth
+    let height = window.innerHeight
+    let dpr = Math.min(window.devicePixelRatio || 1, 2)
 
     const resize = () => {
-      canvas.width = window.innerWidth
-      canvas.height = window.innerHeight
+      width = window.innerWidth
+      height = window.innerHeight
+      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      canvas.width = Math.floor(width * dpr)
+      canvas.height = Math.floor(height * dpr)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
     resize()
     window.addEventListener("resize", resize)
 
-    const tick = () => {
-      ctx.fillStyle = "rgba(10, 11, 25, 0.25)" // Trails effect
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
+    const stars: StarStreak[] = Array.from({ length: 95 }, () => {
+      const angle = Math.random() * Math.PI * 2
+      const distance = 28 + Math.random() * 240
+      return {
+        x: Math.cos(angle) * distance,
+        y: Math.sin(angle) * distance,
+        z: 180 + Math.random() * 900,
+        px: 0,
+        py: 0,
+      }
+    })
 
-      const cx = canvas.width / 2
-      const cy = canvas.height / 2
+    const startTime = performance.now()
+    const totalDuration = 650
+    let animId = 0
 
-      stars.forEach((s, idx) => {
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / totalDuration)
+      // Smooth sine bell envelope so streaks ease in and fade cleanly out
+      const envelope = Math.sin(progress * Math.PI)
+
+      ctx.clearRect(0, 0, width, height)
+      const cx = width / 2
+      const cy = height / 2
+      const speed = 28 + 30 * envelope
+
+      for (const s of stars) {
         s.z -= speed
-
-        if (s.z <= 0) {
-          stars[idx] = initStar()
-          return
+        if (s.z <= 18) {
+          s.z = 960
+          s.px = 0
+          s.py = 0
+          continue
         }
 
-        // Project 3D to 2D
-        const px = (s.x / s.z) * 1000 + cx
-        const py = (s.y / s.z) * 1000 + cy
+        const px = (s.x / s.z) * 900 + cx
+        const py = (s.y / s.z) * 900 + cy
 
-        // Draw streak line if we have previous positions
-        if (s.px !== 0 && s.py !== 0 && px > 0 && px < canvas.width && py > 0 && py < canvas.height) {
+        if (s.px !== 0 && s.py !== 0) {
           ctx.strokeStyle = color
-          ctx.lineWidth = Math.min(2.5, (1000 / s.z) * 1.5)
+          ctx.globalAlpha = Math.min(0.55, (900 / s.z) * 0.16) * envelope
+          ctx.lineWidth = Math.min(1.8, (900 / s.z) * 0.55)
           ctx.beginPath()
           ctx.moveTo(s.px, s.py)
           ctx.lineTo(px, py)
@@ -86,45 +90,31 @@ export function WarpTransition({ active, color }: WarpTransitionProps) {
 
         s.px = px
         s.py = py
-      })
+      }
+      ctx.globalAlpha = 1
 
-      animId = requestAnimationFrame(tick)
+      if (progress < 1) {
+        animId = requestAnimationFrame(tick)
+      } else {
+        ctx.clearRect(0, 0, width, height)
+      }
     }
 
-    tick()
+    animId = requestAnimationFrame(tick)
 
     return () => {
       cancelAnimationFrame(animId)
       window.removeEventListener("resize", resize)
     }
-  }, [active, color])
+  }, [active, color, reducedMotion])
+
+  if (!active || reducedMotion) return null
 
   return (
-    <AnimatePresence>
-      {active && (
-        <>
-          {/* Warp Stars Canvas Overlay */}
-          <canvas
-            ref={canvasRef}
-            className="fixed inset-0 z-50 pointer-events-none"
-            style={{ mixBlendMode: "screen" }}
-          />
-
-          {/* Flash / Light Warp Overlay */}
-          <motion.div
-            className="fixed inset-0 z-40 pointer-events-none"
-            initial={{ opacity: 0 }}
-            animate={{
-              opacity: [0, 0.45, 0.8, 0.45, 0],
-            }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.9, times: [0, 0.2, 0.45, 0.75, 1], ease: "easeInOut" }}
-            style={{
-              background: `radial-gradient(circle, ${color}33 0%, rgba(13,15,35,0.95) 75%)`,
-            }}
-          />
-        </>
-      )}
-    </AnimatePresence>
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="fixed inset-0 z-30 pointer-events-none w-full h-full block"
+    />
   )
 }
