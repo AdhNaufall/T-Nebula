@@ -69,7 +69,7 @@ export function PlanetSelector({ selected, onSelect }: PlanetSelectorProps) {
       <div
         role="radiogroup"
         aria-label="Choose celestial object"
-        className="planet-dock-scroll flex items-center gap-1 sm:gap-1.5 overflow-x-auto max-w-full px-2 py-1.5 rounded-xl border border-slate-400/16 bg-space-850/78"
+        className="planet-dock-scroll flex items-center gap-0.5 sm:gap-1 overflow-x-auto max-w-full px-1 sm:px-2 py-1 border-y border-slate-400/14 bg-space-950/65"
       >
         {CELESTIAL_BODIES.map((body, idx) => {
           const isSelected = body.type === selected
@@ -88,17 +88,12 @@ export function PlanetSelector({ selected, onSelect }: PlanetSelectorProps) {
               onMouseEnter={() => setHoveredPlanet(body.type)}
               onMouseLeave={() => setHoveredPlanet((prev) => (prev === body.type ? null : prev))}
               onKeyDown={(e) => handleKeyDown(e, idx)}
-              className="group relative flex items-center gap-2.5 min-h-[44px] px-3 py-1.5 rounded-lg shrink-0 transition-[color,border-color,transform,background-color] duration-200 ease-out border hover:-translate-y-[1px] active:translate-y-0"
+              className="group relative flex items-center gap-2 min-h-[44px] px-2.5 sm:px-3 py-1.5 rounded-md shrink-0 transition-[color,background-color,transform] duration-200 ease-out hover:-translate-y-[1px] active:translate-y-0"
               style={{
                 backgroundColor: isSelected
-                  ? `${body.accent}18`
+                  ? `${body.accent}16`
                   : isHovered
-                    ? `${body.accent}0D`
-                    : "transparent",
-                borderColor: isSelected
-                  ? `${body.accent}66`
-                  : isHovered
-                    ? "rgba(148, 163, 184, 0.28)"
+                    ? "rgba(255, 255, 255, 0.04)"
                     : "transparent",
               }}
             >
@@ -137,7 +132,7 @@ export function PlanetSelector({ selected, onSelect }: PlanetSelectorProps) {
                 <motion.span
                   layoutId="planet-active-underline"
                   aria-hidden="true"
-                  className="absolute bottom-0.5 left-3 right-3 h-0.5 rounded-full"
+                  className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full"
                   style={{ backgroundColor: body.accent }}
                   transition={{
                     duration: reducedMotion ? 0 : MOTION_DURATION.standard,

@@ -2,10 +2,11 @@ import { useEffect, useRef } from "react"
 import { CELESTIAL_MAP, type PlanetType } from "../data/planets"
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion"
 import { cosmicPointer, subscribeCosmicPointer } from "../lib/cosmicPointer"
+import type { StageProjectionMetrics } from "./PlanetRenderer"
 
 interface OrbitalParticle {
   angle: number
-  radiusNorm: number
+  radiusMult: number
   angularSpeed: number
   size: number
   alpha: number
@@ -15,22 +16,24 @@ interface OrbitalParticle {
 interface GravityFieldProps {
   active: boolean
   planetType: PlanetType
+  projection: StageProjectionMetrics | null
 }
 
-const PARTICLES: OrbitalParticle[] = Array.from({ length: 22 }, (_, i) => ({
-  angle: (i / 22) * Math.PI * 2,
-  radiusNorm: 0.39 + (i % 5) * 0.022,
-  angularSpeed: 0.14 + (i % 4) * 0.045,
+const PARTICLES: OrbitalParticle[] = Array.from({ length: 26 }, (_, i) => ({
+  angle: (i / 26) * Math.PI * 2,
+  radiusMult: 1.03 + (i % 5) * 0.038,
+  angularSpeed: 0.12 + (i % 4) * 0.04,
   size: 1.05 + (i % 3) * 0.5,
-  alpha: 0.24 + (i % 4) * 0.13,
+  alpha: 0.22 + (i % 4) * 0.12,
   pullFactor: 4.5 + (i % 5) * 2.2,
 }))
 
-export function GravityField({ active, planetType }: GravityFieldProps) {
+export function GravityField({ active, planetType, projection }: GravityFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const reducedMotion = usePrefersReducedMotion()
   const activeRef = useRef(active)
   const accentRef = useRef(CELESTIAL_MAP[planetType].accent)
+  const projectionRef = useRef(projection)
 
   useEffect(() => {
     activeRef.current = active
@@ -41,6 +44,10 @@ export function GravityField({ active, planetType }: GravityFieldProps) {
   }, [planetType])
 
   useEffect(() => {
+    projectionRef.current = projection
+  }, [projection])
+
+  useEffect(() => {
     if (reducedMotion) return
     const canvas = canvasRef.current
     if (!canvas) return
@@ -49,13 +56,13 @@ export function GravityField({ active, planetType }: GravityFieldProps) {
 
     const unsubscribePointer = subscribeCosmicPointer()
 
-    let width = canvas.clientWidth || 360
-    let height = canvas.clientHeight || 360
+    let width = canvas.clientWidth || window.innerWidth
+    let height = canvas.clientHeight || window.innerHeight
     let dpr = Math.min(window.devicePixelRatio || 1, 2)
 
     const syncSize = () => {
-      width = canvas.clientWidth || 360
-      height = canvas.clientHeight || 360
+      width = canvas.clientWidth || window.innerWidth
+      height = canvas.clientHeight || window.innerHeight
       dpr = Math.min(window.devicePixelRatio || 1, 2)
       canvas.width = Math.floor(width * dpr)
       canvas.height = Math.floor(height * dpr)
@@ -98,14 +105,15 @@ export function GravityField({ active, planetType }: GravityFieldProps) {
       pullY += (targetPullY - pullY) * Math.min(1, dt * 3.2)
 
       ctx.clearRect(0, 0, width, height)
-      const cx = width / 2
-      const cy = height / 2
-      const minDim = Math.min(width, height)
+      const proj = projectionRef.current
+      const cx = proj ? proj.centerX : width * 0.5
+      const cy = proj ? proj.centerY : height * 0.5
+      const baseR = proj ? proj.sphereRadiusPx : Math.min(width, height) * 0.34
 
       for (let i = 0; i < PARTICLES.length; i++) {
         const p = PARTICLES[i]
         const theta = p.angle + elapsed * p.angularSpeed
-        const r = p.radiusNorm * minDim * (0.94 + 0.06 * fieldOpacity)
+        const r = baseR * p.radiusMult * (0.95 + 0.05 * fieldOpacity)
         const x = cx + Math.cos(theta) * r + pullX * p.pullFactor
         const y = cy + Math.sin(theta) * r + pullY * p.pullFactor
 
@@ -157,7 +165,7 @@ export function GravityField({ active, planetType }: GravityFieldProps) {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="absolute inset-0 w-full h-full pointer-events-none z-20 block"
+      className="absolute inset-0 w-full h-full pointer-events-none block"
     />
   )
 }

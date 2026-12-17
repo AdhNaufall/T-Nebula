@@ -473,9 +473,9 @@ export function StarfieldCanvas({ accent, isRunning = false }: StarfieldCanvasPr
       <div
         ref={nebulaRef}
         className="absolute -inset-6 will-change-transform transition-[background] duration-700"
-      style={{
+        style={{
           opacity: reducedMotion ? 1 : 0.35,
-          background: `radial-gradient(ellipse 76% 62% at 40% 46%, ${accent}14 0%, rgba(11, 18, 36, 0.52) 48%, #04060E 100%)`,
+          background: `radial-gradient(ellipse 74% 64% at 70% 56%, ${accent}15 0%, rgba(11, 18, 36, 0.52) 46%, #04060E 100%)`,
         }}
       />
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />

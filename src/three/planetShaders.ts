@@ -255,13 +255,14 @@ export function createAtmosphereMaterial({
       void main() {
         // BackSide normal dot viewDir is negative inside sphere and 0.0 at the outer shell boundary.
         float nd = clamp(-dot(normalize(vViewNormal), normalize(vViewDir)), 0.0, 1.0);
-        float outerFeather = smoothstep(0.0, 0.42, nd);
-        float fresnel = outerFeather * pow(nd, uPower * 0.52);
+        float outerFeather = smoothstep(0.0, 0.48, nd);
+        float fresnel = outerFeather * pow(nd, uPower * 0.48);
 
         float sunFacing = dot(normalize(vWorldNormal), normalize(uSunDir));
-        float dayMask = mix(uDayBias, 1.0, smoothstep(-0.35, 0.55, sunFacing));
+        float dayMask = mix(uDayBias, 1.0, smoothstep(-0.32, 0.52, sunFacing));
+        float terminatorBoost = 1.0 + 0.28 * exp(-pow((sunFacing - 0.12) * 3.2, 2.0));
 
-        float alpha = clamp(fresnel * dayMask * uIntensity * uOpacity, 0.0, 0.85);
+        float alpha = clamp(fresnel * dayMask * terminatorBoost * uIntensity * uOpacity, 0.0, 0.88);
         gl_FragColor = vec4(uColor * alpha, alpha);
       }
     `,
@@ -324,8 +325,8 @@ export function buildTerrainBumpMap(
   image: HTMLImageElement,
   contrast = 1.35,
 ): THREE.CanvasTexture {
-  const width = Math.min(image.width || 512, 512)
-  const height = Math.min(image.height || 256, 256)
+  const width = Math.min(image.width || 1024, 1024)
+  const height = Math.min(image.height || 512, 512)
   const canvas = document.createElement("canvas")
   canvas.width = width
   canvas.height = height
@@ -361,8 +362,8 @@ function pseudoHash2D(x: number, y: number): number {
 }
 
 export function buildEarthDerivedMaps(image: HTMLImageElement): EarthDerivedMaps {
-  const width = 512
-  const height = 256
+  const width = 1024
+  const height = 512
   const srcCanvas = document.createElement("canvas")
   srcCanvas.width = width
   srcCanvas.height = height
@@ -410,8 +411,8 @@ export function buildEarthDerivedMaps(image: HTMLImageElement): EarthDerivedMaps
       const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
       const ocean = isOceanMask[p] === 1
 
-      // Roughness: smooth specular oceans (~0.26), matte landmasses (~0.86)
-      const roughVal = ocean ? 68 : Math.min(240, Math.round(196 + lum * 40))
+      // Roughness: natural ocean sheen (~0.42), matte landmasses (~0.88)
+      const roughVal = ocean ? 108 : Math.min(242, Math.round(204 + lum * 38))
       roughImg.data[i] = roughVal
       roughImg.data[i + 1] = roughVal
       roughImg.data[i + 2] = roughVal
@@ -428,9 +429,9 @@ export function buildEarthDerivedMaps(image: HTMLImageElement): EarthDerivedMaps
       let light = 0
       if (!ocean && latNorm < 0.72 && lum < 0.78) {
         let nearCoast = false
-        for (let dy = -2; dy <= 2 && !nearCoast; dy += 2) {
+        for (let dy = -3; dy <= 3 && !nearCoast; dy += 3) {
           const ny = Math.max(0, Math.min(height - 1, y + dy))
-          for (let dx = -2; dx <= 2; dx += 2) {
+          for (let dx = -3; dx <= 3; dx += 3) {
             const nx = (x + dx + width) % width
             if (isOceanMask[ny * width + nx] === 1) {
               nearCoast = true
@@ -438,10 +439,10 @@ export function buildEarthDerivedMaps(image: HTMLImageElement): EarthDerivedMaps
             }
           }
         }
-        const h1 = pseudoHash2D(Math.floor(x / 3), Math.floor(y / 3))
-        const h2 = pseudoHash2D(x, y)
-        const regionDensity = 0.5 + 0.5 * Math.sin(x * 0.08) * Math.cos(y * 0.1)
-        const threshold = nearCoast ? 0.64 : 0.87
+        const h1 = pseudoHash2D(Math.floor(x / 4), Math.floor(y / 4))
+        const h2 = pseudoHash2D(Math.floor(x / 2), Math.floor(y / 2))
+        const regionDensity = 0.5 + 0.5 * Math.sin(x * 0.04) * Math.cos(y * 0.05)
+        const threshold = nearCoast ? 0.65 : 0.87
         if (h1 * 0.7 + regionDensity * 0.3 > threshold && h2 > 0.48) {
           light = Math.round(140 + h2 * 115)
         }
@@ -473,14 +474,60 @@ export function buildEarthDerivedMaps(image: HTMLImageElement): EarthDerivedMaps
   return { roughnessMap, bumpMap, nightLightsMap }
 }
 
+/**
+ * Enhances Earth cloud alpha with delicate high-frequency procedural wisps for sharp large-scale horizon views.
+ */
+export function buildEarthDetailCloudsMap(image: HTMLImageElement): THREE.CanvasTexture {
+  const width = 1024
+  const height = 512
+  const canvas = document.createElement("canvas")
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext("2d")!
+  ctx.drawImage(image, 0, 0, width, height)
+
+  const imgData = ctx.getImageData(0, 0, width, height)
+  const data = imgData.data
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4
+      const base = data[idx] / 255
+      if (base < 0.015) continue
+
+      const swirl =
+        Math.sin(x * 0.055 + Math.sin(y * 0.04) * 2.2) *
+        Math.cos(y * 0.065 + Math.cos(x * 0.03) * 1.6)
+      const grain = pseudoHash2D(Math.floor(x / 2), Math.floor(y / 2)) - 0.5
+      const modWeight = Math.min(1, base * 2.2)
+      const detail = Math.max(
+        0,
+        Math.min(1, base * (0.93 + swirl * 0.09 * modWeight + grain * 0.08 * modWeight)),
+      )
+      const v = Math.round(detail * 255)
+      data[idx] = v
+      data[idx + 1] = v
+      data[idx + 2] = v
+      data[idx + 3] = 255
+    }
+  }
+  ctx.putImageData(imgData, 0, 0)
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.NoColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  return tex
+}
+
 export function attachEarthNightShader(
   material: THREE.MeshPhysicalMaterial,
   nightMap: THREE.Texture,
   sunDir: THREE.Vector3,
 ) {
+  material.userData.sunDirUniform = { value: sunDir.clone().normalize() }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNightMap = { value: nightMap }
-    shader.uniforms.uSunDir = { value: sunDir.clone().normalize() }
+    shader.uniforms.uSunDir = material.userData.sunDirUniform
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -682,8 +729,9 @@ export function attachSaturnBodyRingShadow(
   innerRadius: number,
   outerRadius: number,
 ) {
+  material.userData.sunDirWorldUniform = { value: sunDir.clone().normalize() }
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uSunDirWorld = { value: sunDir.clone().normalize() }
+    shader.uniforms.uSunDirWorld = material.userData.sunDirWorldUniform
     shader.uniforms.uRingNormalLocal = { value: ringNormalLocal.clone().normalize() }
     shader.uniforms.uInnerR = { value: innerRadius }
     shader.uniforms.uOuterR = { value: outerRadius }

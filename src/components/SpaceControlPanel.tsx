@@ -68,10 +68,10 @@ export function SpaceControlPanel({
             role="dialog"
             aria-modal="true"
             aria-labelledby="space-calibration-title"
-            className="fixed top-18 right-4 sm:right-8 z-50 w-[min(calc(100vw-2rem),344px)] rounded-xl border border-slate-400/20 bg-space-850/94 backdrop-blur-md shadow-2xl"
-            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }}
+            className="fixed bottom-0 inset-x-0 sm:bottom-auto sm:top-18 sm:right-8 sm:left-auto z-50 w-full sm:w-[344px] rounded-t-2xl sm:rounded-xl border border-slate-400/20 bg-space-850/94 backdrop-blur-md shadow-2xl pb-3 sm:pb-0"
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.99 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.99 }}
             transition={{
               duration: reducedMotion ? 0 : MOTION_DURATION.fast,
               ease: EASE_OBSERVATORY,

@@ -23,8 +23,8 @@ export function TelemetryHUD({
   const clamped = Math.max(0, Math.min(100, progressPercent))
 
   return (
-    <footer className="w-full border-t border-slate-400/12 pt-3.5 mt-1">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-y-3 gap-x-6 text-left">
+    <footer className="w-full border-t border-slate-400/12 pt-2.5 sm:pt-3.5 mt-0.5 sm:mt-1">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-y-2.5 sm:gap-y-3 gap-x-5 sm:gap-x-6 text-left">
         <div className="flex flex-col gap-1 min-w-0">
           <span className="font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
             Mission State
